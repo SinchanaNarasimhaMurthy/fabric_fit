@@ -7,7 +7,7 @@ train_model = st.cache_resource(show_spinner='Learning garment panels...')(train
 
 from PIL import Image, ImageOps
 
-from fabric import render, sample, silhouette, BLENDS, ignore_frame
+from fabric import render, sample, silhouette, BLENDS, ignore_frame, flatten_paper
 
 st.set_page_config(page_title="FabricFit | Design studio", layout="wide")
 st.markdown("""
@@ -38,7 +38,7 @@ def prepare(data, example, threshold, gap, skirt_start=None, colored=False, excl
             layer = ImageOps.exif_transpose(source).convert("RGBA")
             image = Image.new("RGB", layer.size, "white")
             image.paste(layer, mask=layer.getchannel("A"))
-    detection = ignore_frame(image, threshold) if data is not None else image
+    detection = ignore_frame(image if colored else flatten_paper(image), threshold) if data is not None else image
     if colored:
         from detect import dress_mask as illustration_mask
         mask = illustration_mask(detection, exclude_skin)

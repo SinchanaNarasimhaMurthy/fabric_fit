@@ -141,3 +141,11 @@ def render(image, mask, fabric, color, opacity, scale, ruffles, photo=None, repe
     result = np.asarray(image)*(1-alpha+alpha*np.clip(dye,0,255)/255)
     return Image.fromarray(np.rint(result).astype("uint8"))
 
+
+
+def flatten_paper(image):
+    """Even out grey or shadowed paper on the detection copy."""
+    gray = np.asarray(image.convert("L"))
+    paper = Image.fromarray(gray).filter(ImageFilter.MaxFilter(15)).filter(ImageFilter.GaussianBlur(15))
+    even = gray.astype(np.float32)*255/np.maximum(np.asarray(paper, dtype=np.float32), 1)
+    return Image.fromarray(np.clip(even,0,255).astype("uint8")).convert("RGB")
