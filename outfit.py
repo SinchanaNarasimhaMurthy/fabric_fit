@@ -40,6 +40,10 @@ def panels(image, mask, threshold, gap):
     if gap:
         lines = lines.filter(ImageFilter.MaxFilter(2*gap+1)).filter(ImageFilter.MinFilter(2*gap+1))
     inside = (np.asarray(mask)>127) & (np.asarray(lines)==0)
+    return connected_regions(inside)
+
+
+def connected_regions(inside):
     labels = np.zeros(inside.shape, np.int32)
     parents = [0]
     def root(i):
@@ -67,6 +71,28 @@ def panels(image, mask, threshold, gap):
     lookup = np.zeros(len(counts),np.int32)
     lookup[keep] = np.arange(1,len(keep)+1)
     return lookup[labels]
+
+
+def dress_mask(image, mask, threshold, gap, start=15):
+    """Bridge open skirt folds using only the main connected silhouette."""
+    if mask is None:
+        mask = image.convert("L").point(lambda v: 255 if v < threshold else 0)
+    radius = max(1, min(gap, 5))
+    expanded = mask.filter(ImageFilter.MaxFilter(2*radius+1))
+    ids = connected_regions(np.asarray(expanded)>127)
+    counts = np.bincount(ids.ravel())
+    if len(counts)<2:
+        return None
+    main = (ids==1+counts[1:].argmax()) & (np.asarray(mask)>127)
+    rows = np.flatnonzero(main.any(axis=1))
+    if not len(rows):
+        return None
+    first = rows[0]+round((rows[-1]-rows[0])*start/100)
+    skirt = main[first:]
+    # Only span rows that have outline pixels on both sides.
+    skirt[:] = (np.maximum.accumulate(skirt,axis=1) &
+                np.maximum.accumulate(skirt[:,::-1],axis=1)[:,::-1])
+    return Image.fromarray(main.astype("uint8")*255).filter(ImageFilter.GaussianBlur(.65))
 
 
 def waist(image, mask):

@@ -7,6 +7,25 @@ from fabric import render, sample, silhouette
 
 
 class FabricTests(unittest.TestCase):
+    def test_blends(self):
+        from fabric import BLENDS
+        image = Image.new("RGB", (100,100), "white")
+        mask = Image.new("L", image.size, 255)
+        for direction, point in zip(BLENDS, [(0,50),(50,0),(50,50),(25,0)]):
+            result = render(image, mask, "Plain", "#ff0000", 100, 100, 0,
+                            blend=(["#00ff00", "#0000ff"], direction))
+            self.assertEqual(result.getpixel(point), (0,255,0))
+        app = AppTest.from_file("app.py", default_timeout=30).run()
+        app.selectbox[0].set_value("Dress").run()
+        self.assertEqual([s.label for s in app.selectbox if s.label.endswith(" material")],
+                         ["Top material"])
+        app.checkbox(key="blend0").check().run()
+        app.checkbox(key="third0").check().run()
+        app.selectbox(key="direction0").set_value("Diagonal").run()
+        self.assertFalse(app.exception)
+        next(c for c in app.checkbox if c.label=="One-piece dress").uncheck().run()
+        self.assertIn("Bottom material", [s.label for s in app.selectbox])
+
     def test_effects(self):
         sketch = sample()
         mask = silhouette(sketch, 175, 2)
@@ -39,6 +58,9 @@ class FabricTests(unittest.TestCase):
         photo.save(data,"PNG")
         app = AppTest.from_file("app.py",default_timeout=30).run()
         app.file_uploader[1].upload("print.png",data.getvalue(),"image/png").run()
+        next(s for s in app.selectbox if s.label=="Pen fabric").set_value("1. print.png").run()
+        self.assertFalse(app.exception)
+        self.assertNotIn("Pen color",[c.label for c in app.color_picker])
         next(s for s in app.selectbox if s.label=="Top picture").select_index(1).run()
         self.assertFalse(app.exception)
         self.assertEqual(next(s for s in app.selectbox if s.label=="Bottom picture").value,"No picture")
@@ -60,6 +82,73 @@ class FabricTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertTrue(any(s.label=="Jacket material" for s in app.selectbox))
 
+    def test_coloured_illustration(self):
+        from detect import dress_mask
+        from io import BytesIO
+        im = Image.new("RGB",(180,240),"#faf8ef")
+        ImageDraw.Draw(im).polygon([(60,25),(120,25),(110,95),(150,220),
+                                    (30,220),(70,95)],fill="#153287")
+        mask = dress_mask(im)
+        self.assertEqual(mask.getpixel((90,150)),255)
+        self.assertEqual(mask.getpixel((8,100)),0)
+        self.assertIsNone(dress_mask(Image.new("RGB",(1,20))))
+        buf = BytesIO()
+        im.save(buf,"PNG")
+        app = AppTest.from_file("app.py",default_timeout=30).run()
+        app.file_uploader[0].upload("blue.png",buf.getvalue(),"image/png").run()
+        for option in ("Coloured illustration","One-piece dress"):
+            next(c for c in app.checkbox if c.label==option).check().run()
+            self.assertFalse(app.exception)
+            self.assertIn("Top material",[s.label for s in app.selectbox])
+        self.assertNotIn("Bottom material",[s.label for s in app.selectbox])
+
+    def test_framed_sketch(self):
+        from fabric import ignore_frame
+        from outfit import menswear
+        image = menswear()
+        d = ImageDraw.Draw(image)
+        d.rectangle((0,0,599,699), outline="black", width=2)
+        d.rectangle((0,0,599,15),fill="black")
+        d.rectangle((0,692,599,699),fill="black")
+        self.assertEqual(silhouette(image,175,2).getpixel((40,300)),255)
+        clean = ignore_frame(image,175)
+        mask = silhouette(clean,175,2)
+        self.assertEqual(mask.getpixel((40,300)),0)
+        self.assertEqual(mask.getpixel((260,200)),255)
+        self.assertEqual(mask.getpixel((250,500)),255)
+        result = render(image,mask,"Plain","#008899",100,100,0)
+        self.assertEqual(result.crop((0,0,50,700)),image.crop((0,0,50,700)))
+        self.assertIsNot(ignore_frame(image,175),image)
+        unframed = menswear()
+        self.assertIs(ignore_frame(unframed,175),unframed)
+
+    def test_cropped_colour(self):
+        from detect import dress_mask
+        im = Image.new("RGB",(200,300),"ivory")
+        ImageDraw.Draw(im).polygon([(80,5),(120,5),(110,70),(199,299),(0,299),(90,70)],fill="#8035a8")
+        mask = dress_mask(im)
+        self.assertIsNotNone(mask)
+        for pt in [(100,8),(100,100),(100,299),(10,297)]:
+            self.assertEqual(mask.getpixel(pt),255)
+        self.assertEqual(mask.getpixel((5,75)),0)
+        self.assertIsNone(dress_mask(Image.new("RGB",(200,300),"white")))
+
+    def test_open_skirt(self):
+        from outfit import dress_mask
+        im = Image.new("RGB",(200,300),"#f5f1df")
+        draw = ImageDraw.Draw(im)
+        draw.line([(10,299),(80,75),(65,10),(135,10),(120,75),(190,299)],"black",3)
+        draw.line([(80,75),(120,75)],"black",3)
+        draw.line([(80,75),(65,299)],"black",3)
+        draw.rectangle((3,100,12,115),outline="black",width=2)
+        mask = silhouette(im,175,2)
+        self.assertLess(mask.getpixel((100,230)),10)
+        fixed = dress_mask(im,mask,175,2)
+        for pt in [(100,230),(100,299),(74,280)]:
+            self.assertGreater(fixed.getpixel(pt),245)
+        for pt in [(8,108),(160,100),(15,240)]:
+            self.assertLess(fixed.getpixel(pt),10)
+
     def test_gap(self):
         sketch = Image.new("RGB", (100,100), "white")
         self.assertIsNone(silhouette(sketch, 175, 2))
@@ -73,7 +162,7 @@ class FabricTests(unittest.TestCase):
         app = AppTest.from_file("app.py", default_timeout=30).run()
         self.assertFalse(app.exception)
         for fabric in ["Net", "Cotton", "Silk"]:
-            app.selectbox[1].set_value(fabric).run()
+            next(s for s in app.selectbox if s.label=="Top material").set_value(fabric).run()
             self.assertFalse(app.exception)
             self.assertFalse(app.warning)
         from io import BytesIO

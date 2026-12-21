@@ -21,8 +21,8 @@ def show_editor(image, original, source, brush=None):
         "fabricfit_editor",
         html="""
         <div class="tools">
-          <button id="print" aria-pressed="false" disabled>Photo brush</button>
-          <label>Print size <input id="repeat" type="range" min="20" max="300" value="100"></label>
+          <button id="print" aria-pressed="false" disabled>Fabric pen</button>
+          <label>Weave size <input id="repeat" type="range" min="20" max="300" value="100"></label>
           <button id="pen" aria-pressed="true" title="Pencil">
             <svg viewBox="0 0 24 24"><path d="M3 21l5-1L21 7l-4-4L4 16zM14 6l4 4M4 16l4 4"/></svg>Pencil
           </button>
@@ -36,7 +36,7 @@ def show_editor(image, original, source, brush=None):
           <button id="undo">Undo</button><button id="redo">Redo</button>
           <button id="clear">Clear marks</button>
         </div>
-        <p id="hint">Add a fabric photo to paint with it. Erase fabric reveals the original sketch.</p>
+        <p id="hint">Pick Fabric pen to paint with a material. Erase fabric reveals the original sketch.</p>
         <div class="stage"><img alt="Styled outfit"><canvas id="patch"></canvas><canvas id="drawing" aria-label="Draw on outfit"></canvas></div>
         <button id="save" disabled>Download preview</button>
         """,

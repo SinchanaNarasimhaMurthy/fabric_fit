@@ -52,7 +52,7 @@ export default function({parentElement, data}) {
     src.src = 'data:image/png;base64,' + url;
   }
   get('#print').disabled = !data.tile;
-  if (data.tile) get('#hint').textContent = 'Select Photo brush and drag on the outfit. Erase marks removes photo strokes and pencil marks.';
+  if (data.tile) get('#hint').textContent = 'Select Fabric pen and drag to paint the material, including any area that was missed. Erase marks removes it.';
   function paint(stroke, i) {
     const fill = stroke.tool === 'print' ? texture(stroke.tile,stroke.repeat) : stroke.color;
     if (!fill) return;

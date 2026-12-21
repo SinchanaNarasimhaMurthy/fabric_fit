@@ -33,6 +33,33 @@ def sample():
     return canvas.resize((600,700), Image.Resampling.LANCZOS)
 
 
+def ignore_frame(image, threshold):
+    """Remove paired border lines from the detection copy, keeping pixel coordinates."""
+    dark = np.asarray(image.convert("L")) < threshold
+
+    def bounds(lines):
+        depth = max(1, len(lines)//7)
+        near = np.flatnonzero(lines[:depth])
+        far = np.flatnonzero(lines[::-1][:depth])
+        if not len(near) or not len(far):
+            return 0, len(lines)
+        def thickness(indices):
+            breaks = np.flatnonzero(np.diff(indices)>2)
+            return int(indices[breaks[0] if len(breaks) else -1])+1
+        return thickness(near), len(lines)-thickness(far)
+
+    top,bottom = bounds(dark.mean(axis=1)>.72)
+    left,right = bounds(dark.mean(axis=0)>.72)
+    if (left,top,right,bottom)==(0,0,*image.size):
+        return image
+    # Removing the horizontal bars can leave very thin vertical rails.
+    if top and not left:
+        left,right = bounds(dark[top:bottom].mean(axis=0)>.72)
+    clean = Image.new("RGB",image.size,"white")
+    clean.paste(image.crop((left,top,right,bottom)),(left,top))
+    return clean
+
+
 def silhouette(image, threshold, gap):
     ink = image.convert("L").point(lambda v: 255 if v < threshold else 0)
     padded = ImageOps.expand(ink, gap+2)
@@ -48,7 +75,10 @@ def silhouette(image, threshold, gap):
     return region.filter(ImageFilter.GaussianBlur(.65))
 
 
-def render(image, mask, fabric, color, opacity, scale, ruffles, photo=None, repeat=True):
+BLENDS = ["Top to bottom", "Side to side", "Diagonal", "Centre outwards"]
+
+
+def render(image, mask, fabric, color, opacity, scale, ruffles, photo=None, repeat=True, blend=None):
     left, top, right, bottom = mask.getbbox()
     y, x = np.indices((image.height, image.width), dtype=np.float32)
     h = (y-top)/max(bottom-top,1)
@@ -89,6 +119,12 @@ def render(image, mask, fabric, color, opacity, scale, ruffles, photo=None, repe
     shade += r*edge*(.23*np.sin(wave*2)+.1*np.cos(wave*4))
     shade -= r*.24*np.exp(-((h-.68-.025*np.cos(wave))/.009)**2)
     rgb = np.array(ImageColor.getrgb(color), dtype=np.float32)
+    if blend:
+        shades, direction = blend
+        stops = np.array([ImageColor.getrgb(c) for c in (color, *shades)])
+        t = dict(zip(BLENDS, (h, u+.5, (h+u+.5)/2, np.abs(u)*2)))[direction]
+        places = np.linspace(0, 1, len(stops))
+        rgb = np.stack([np.interp(t, places, stops[:,k]) for k in range(3)], -1).astype(np.float32)
     if photo is not None:
         if repeat:
             # Scale the longest side to limit memory even for panoramic photos.
