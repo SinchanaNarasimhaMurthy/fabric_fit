@@ -1,5 +1,6 @@
 from io import BytesIO
 from editor import show_editor
+from accounts import require_account
 from layers import LAYERS, design, train, predict
 
 import streamlit as st
@@ -10,6 +11,7 @@ from PIL import Image, ImageOps
 from fabric import render, sample, silhouette, BLENDS, ignore_frame, flatten_paper
 
 st.set_page_config(page_title="FabricFit | Design studio", layout="wide")
+drawing_session = require_account()
 st.markdown("""
 <style>
 .block-container {max-width:1170px;padding-top:3.3rem}
@@ -129,7 +131,7 @@ with st.sidebar:
     st.subheader("Fabric photos")
     photos = st.file_uploader("Add pictures", type=["jpg","jpeg","png"],
                               accept_multiple_files=True, key="swatches")
-    st.caption("Take a close-up of fabric or upload a pattern. Pick Fabric pen in the preview to paint by hand.")
+    st.caption("Upload a pattern or photograph fabric, then choose where to apply it.")
     camera = st.camera_input("Photograph your fabric") if st.toggle("Use camera",key="camera_enabled") else None
     if camera:
         photos = [*photos,camera]
@@ -145,8 +147,7 @@ with st.sidebar:
             st.image(swatch,width=90,caption=f"{number}. {file.name}")
         except (OSError,ValueError,Image.DecompressionBombError):
             st.warning("Use a PNG or JPEG up to 20 megapixels.")
-    if library:
-        st.caption("Choose a picture under each part. Use Plain to keep the original colors.")
+    pattern_controls = st.container()
 
 with st.sidebar:
     st.subheader("Fabric pen")
@@ -192,6 +193,25 @@ if layered or layout=="Manual only":
         groups[labels==number] = part
     cuts = ()
 found = [i for i in range(len(names)) if i!=3 and ((groups==i) & (labels>0)).any()]
+if library:
+    with pattern_controls:
+        pattern = st.selectbox("Fabric pattern", list(library), key="pattern_source")
+        targets = {"Whole outfit": found}
+        targets.update({names[i]: [i] for i in found})
+        destination = st.selectbox("Apply to", list(targets), key="pattern_target")
+        tiling = st.radio("Pattern layout", ["Repeat", "Single image"], horizontal=True)
+        st.caption("Applies the picture at full opacity with Plain material. Adjust texture size under each part.")
+        if st.button("Apply fabric", key="apply_pattern", type="primary",
+                     width="stretch", disabled=not found):
+            for i in targets[destination]:
+                st.session_state[f"picture{i}"] = pattern
+                st.session_state[f"enabled{i}"] = True
+                st.session_state[f"material{i}"] = "Plain"
+                st.session_state[f"opacity{i}"] = 100
+                st.session_state[f"repeat{i}"] = tiling == "Repeat"
+            st.success("Fabric applied to " + destination.lower() + ".")
+        if not found:
+            st.warning("No garment selected. Assign a panel or use the Fabric pen for an open outline.")
 with st.sidebar:
     st.subheader("Style each part")
     st.caption("Found in your sketch: " + (", ".join(PARTS[i] for i in found) or "nothing yet"))
@@ -203,19 +223,19 @@ with st.sidebar:
             continue
         material,tone = defaults[i]
         with st.expander(name,expanded=i==first):
-            enabled = st.checkbox("Apply to "+PARTS[i].lower(), True)
+            enabled = st.checkbox("Apply to "+PARTS[i].lower(), f"enabled{i}" not in st.session_state,key=f"enabled{i}")
             color = st.color_picker(PARTS[i]+" color",tone)
-            fabric = st.selectbox(PARTS[i]+" material",MATERIALS,index=MATERIALS.index(material))
-            opacity = st.slider("Opacity",0,100,100,format="%d%%",key=f"opacity{i}")
+            fabric = st.selectbox(PARTS[i]+" material",MATERIALS,index=None if f"material{i}" in st.session_state else MATERIALS.index(material),key=f"material{i}")
+            opacity = st.slider("Opacity",0,100,None if f"opacity{i}" in st.session_state else 100,format="%d%%",key=f"opacity{i}")
             scale = st.slider("Texture size",60,200,100,5,format="%d%%",key=f"scale{i}")
             ruffles = 0 if i==1 else st.slider("Hem ruffles",0,100,0,key=f"ruffles{i}")
             photo = None
             repeat = True
             if library:
-                chosen = st.selectbox(PARTS[i]+" picture",["No picture",*library])
+                chosen = st.selectbox(PARTS[i]+" picture",["No picture",*library],key=f"picture{i}")
                 photo = library.get(chosen)
                 if photo is not None:
-                    repeat = st.checkbox("Repeat pattern",True,key=f"repeat{i}")
+                    repeat = st.checkbox("Repeat pattern",f"repeat{i}" not in st.session_state,key=f"repeat{i}")
                     st.caption("Texture size scales repeats. Turn off repeat for one centered crop. Color fills transparent areas.")
             blend = None
             if photo is None and st.checkbox("Blend shades",key=f"blend{i}"):
@@ -250,6 +270,6 @@ with before.container(border=True):
     st.image(preview,width="stretch")
 with after.container(border=True):
     st.markdown('<div class="kicker">AFTER &nbsp; / &nbsp; OUTFIT</div>',unsafe_allow_html=True)
-    show_editor(output, image, sha256(data or example.encode()).hexdigest(),brush)
+    show_editor(output, image, drawing_session + sha256(data or example.encode()).hexdigest(),brush)
 before.caption("Grouping uses closed seams and the selected outfit type. Check the panel map for sleeves, accessories and skin.")
 

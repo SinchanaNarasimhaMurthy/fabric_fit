@@ -26,3 +26,9 @@ Choose a sample or upload a sketch and select Jacket & tie, Waistcoat & tie, Swe
 In Fabric photos, enable Use camera, grant camera access if desired, and take a close-up of cloth. Uploading a photo works too. Pick a material or uploaded picture under Pen fabric and select Fabric pen over the preview. Weave size changes the repeat scale, while Size changes stroke width. Erase marks removes painted strokes. Erase fabric removes the automatic styling below. Fabric pen strokes can cross garment boundaries. The current tab stores drawing history including reduced photo tiles in session storage.
 
 layers.py generates 16 labeled front-view designs per layered outfit type and fits a five-nearest-neighbor classifier on demand. It compares panel centers, dimensions and areas. It has no real-world training set. The example tests use separate synthetic designs. Cropped figures, angled poses, open seams and background marks can reduce accuracy. Garment suggestions depend on the outfit type you choose.
+
+## Local accounts
+
+On the first visit choose Create account and enter a username and a password of at least 12 characters. Registration signs you in. Use Sign out in the sidebar to leave the studio. Refreshing the page may require signing in again. Download designs before leaving. Accounts do not save projects.
+
+Registration is open to anyone who can reach this installation. Keep the prototype on localhost. The .fabricfit folder holds a SQLite database of usernames, salts and scrypt password hashes. Git ignores it, but folder sync or backups may include it. Use a unique password. There is no password recovery or email verification. The browser can retain drawing data in tab session storage until the tab closes.

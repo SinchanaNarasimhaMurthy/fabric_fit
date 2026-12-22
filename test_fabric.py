@@ -7,6 +7,43 @@ from fabric import render, sample, silhouette
 
 
 class FabricTests(unittest.TestCase):
+    def studio(self):
+        app = AppTest.from_file("app.py", default_timeout=30)
+        app.session_state["account"] = "tester"
+        app.session_state["drawing_session"] = "test"
+        return app.run()
+
+    def test_account(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        import accounts
+        with TemporaryDirectory() as tmp, patch.object(accounts, "DB", Path(tmp)/"test.db"):
+            app = AppTest.from_file("app.py", default_timeout=30).run()
+            self.assertFalse(app.file_uploader)
+            app.radio[0].set_value("Create account").run()
+            def submit(*fields):
+                for box, value in zip(app.text_input, fields):
+                    box.set_value(value)
+                app.button[0].click().run()
+                self.assertFalse(app.exception)
+            pwd = "demo test phrase"
+            submit("tester",pwd,"mismatch")
+            self.assertTrue(app.error)
+            submit("tester",pwd,pwd)
+            self.assertTrue(app.file_uploader)
+            old = app.session_state["drawing_session"]
+            app.button(key="logout").click().run()
+            self.assertFalse(app.file_uploader)
+            app.radio[0].set_value("Sign in").run()
+            submit("tester","wrong")
+            self.assertTrue(app.error)
+            self.assertFalse(app.file_uploader)
+            submit("tester",pwd)
+            self.assertTrue(app.file_uploader)
+            self.assertNotEqual(old,app.session_state["drawing_session"])
+            self.assertNotIn(pwd.encode(), accounts.DB.read_bytes())
+
     def test_blends(self):
         from fabric import BLENDS
         image = Image.new("RGB", (100,100), "white")
@@ -15,7 +52,7 @@ class FabricTests(unittest.TestCase):
             result = render(image, mask, "Plain", "#ff0000", 100, 100, 0,
                             blend=(["#00ff00", "#0000ff"], direction))
             self.assertEqual(result.getpixel(point), (0,255,0))
-        app = AppTest.from_file("app.py", default_timeout=30).run()
+        app = self.studio()
         app.selectbox[0].set_value("Dress").run()
         self.assertEqual([s.label for s in app.selectbox if s.label.endswith(" material")],
                          ["Top material"])
@@ -56,15 +93,28 @@ class FabricTests(unittest.TestCase):
             self.assertEqual(out.getpixel((115,10)),(0,0,255))
         data = BytesIO()
         photo.save(data,"PNG")
-        app = AppTest.from_file("app.py",default_timeout=30).run()
+        app = self.studio()
         app.file_uploader[1].upload("print.png",data.getvalue(),"image/png").run()
         next(s for s in app.selectbox if s.label=="Pen fabric").set_value("1. print.png").run()
         self.assertFalse(app.exception)
         self.assertNotIn("Pen color",[c.label for c in app.color_picker])
-        next(s for s in app.selectbox if s.label=="Top picture").select_index(1).run()
+        app.selectbox(key="pattern_target").set_value("Top / Shirt").run()
+        app.button(key="apply_pattern").click().run()
+        self.assertEqual(app.selectbox(key="picture0").value,"1. print.png")
+        self.assertEqual(app.selectbox(key="material0").value,"Plain")
         self.assertFalse(app.exception)
         self.assertEqual(next(s for s in app.selectbox if s.label=="Bottom picture").value,"No picture")
         self.assertTrue(any(c.label=="Repeat pattern" for c in app.checkbox))
+
+        app.slider(key="scale0").set_value(145).run()
+        self.assertEqual(app.selectbox(key="picture0").value,"1. print.png")
+        self.assertTrue(app.checkbox(key="enabled0").value)
+        self.assertTrue(app.checkbox(key="repeat0").value)
+        app.selectbox(key="pattern_target").set_value("Whole outfit").run()
+        app.button(key="apply_pattern").click().run()
+        self.assertFalse(app.exception)
+        for i in [0,1,2]:
+            self.assertEqual(app.selectbox(key=f"picture{i}").value,"1. print.png")
 
     def test_layers(self):
         from layers import design, LAYERS, train, predict
@@ -77,7 +127,7 @@ class FabricTests(unittest.TestCase):
             groups = predict(ids,mask,train(name),(0,100))
             self.assertTrue({0,2,layer}.issubset(np.unique(groups)))
             self.assertGreater(np.mean(groups[ids>0]==truth[ids>0]),.9)
-        app = AppTest.from_file("app.py",default_timeout=30).run()
+        app = self.studio()
         app.selectbox[0].set_value("Jacket & tie").run()
         self.assertFalse(app.exception)
         self.assertTrue(any(s.label=="Jacket material" for s in app.selectbox))
@@ -94,7 +144,7 @@ class FabricTests(unittest.TestCase):
         self.assertIsNone(dress_mask(Image.new("RGB",(1,20))))
         buf = BytesIO()
         im.save(buf,"PNG")
-        app = AppTest.from_file("app.py",default_timeout=30).run()
+        app = self.studio()
         app.file_uploader[0].upload("blue.png",buf.getvalue(),"image/png").run()
         for option in ("Coloured illustration","One-piece dress"):
             next(c for c in app.checkbox if c.label==option).check().run()
@@ -159,7 +209,7 @@ class FabricTests(unittest.TestCase):
         self.assertEqual(silhouette(sketch, 175, 2).getpixel((50,50)), 255)
 
     def test_app(self):
-        app = AppTest.from_file("app.py", default_timeout=30).run()
+        app = self.studio()
         self.assertFalse(app.exception)
         for fabric in ["Net", "Cotton", "Silk"]:
             next(s for s in app.selectbox if s.label=="Top material").set_value(fabric).run()
